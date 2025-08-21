@@ -1,4 +1,4 @@
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = "light" | "dark";
 
 export interface User {
   id: string; // equals broadcast sourceName
@@ -24,21 +24,13 @@ export interface TypingState {
 
 export interface CounterState {
   value: number;
-  lastUpdatedBy?: string; // userId
+  lastUpdatedBy?: string;
   lastUpdatedAt?: number;
 }
 
 export interface ActivityItem {
   id: string;
-  type:
-    | 'join'
-    | 'leave'
-    | 'chat'
-    | 'delete'
-    | 'counter'
-    | 'typing'
-    | 'theme'
-    | 'sync';
+  type: "join" | "leave" | "chat" | "delete" | "counter" | "typing" | "theme" | "sync";
   userId?: string;
   message?: string;
   timestamp: number;

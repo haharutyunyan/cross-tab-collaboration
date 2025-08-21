@@ -131,35 +131,40 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const processedIdsRef = useRef<Set<string>>(new Set());
+  const postMessageRef = useRef(postMessage);
+  const pingRef = useRef(ping);
+  postMessageRef.current = postMessage;
+  pingRef.current = ping;
 
   const addActivity = useCallback((item: Omit<ActivityItem, "id">) => {
     setActivity((prev) => [{ id: randomId("act"), ...item }, ...prev].slice(0, 50));
   }, []);
 
-  // Helper to broadcast
   const broadcast = useCallback(
     (type: CollabActionType, message: unknown, expirationMs?: number) => {
       try {
-        postMessage(type, message as unknown, expirationMs ? { expirationDuration: expirationMs } : undefined);
+        postMessageRef.current(
+          type,
+          message as unknown,
+          expirationMs ? { expirationDuration: expirationMs } : undefined
+        );
       } catch (e) {
         console.error("Broadcast error", e);
       }
     },
-    [postMessage]
+    []
   );
 
-  // Join on mount
   useEffect(() => {
     broadcast("PRESENCE_HELLO", { user: me });
     addActivity({ type: "join", userId: me.id, timestamp: now(), message: `${me.name} joined` });
+  }, [addActivity, broadcast, me]);
 
-    // Ask for sync state
+  useEffect(() => {
     const syncTimer = setTimeout(() => broadcast("SYNC_REQUEST", { from: me.id }), 50);
 
-    // detect active sources for loading state
-    ping(300).finally(() => setLoading(false));
+    pingRef.current(300).finally(() => setLoading(false));
 
-    // on unload
     const onBeforeUnload = () => {
       broadcast("PRESENCE_BYE", { userId: me.id });
     };
@@ -170,9 +175,8 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
       window.removeEventListener("beforeunload", onBeforeUnload);
       broadcast("PRESENCE_BYE", { userId: me.id });
     };
-  }, [addActivity, broadcast, me, ping]);
+  }, [broadcast, me]);
 
-  // Cleanup expired messages locally
   useEffect(() => {
     const interval = setInterval(() => {
       const t = now();
@@ -193,13 +197,21 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
       const { type, message, source, timestamp } = bm;
       // update lastActive for the source on any message
       if (source) {
-        setUsersMap((prev) => (prev[source] ? { ...prev, [source]: { ...prev[source], lastActive: now() } } : prev));
+        setUsersMap((prev) =>
+          prev[source] ? { ...prev, [source]: { ...prev[source], lastActive: now() } } : prev
+        );
       }
       switch (type as CollabActionType) {
         case "PRESENCE_HELLO": {
           const user: User = message.user;
           setUsersMap((prev) => ({ ...prev, [user.id]: { ...user, lastActive: now() } }));
-          if (user.id !== me.id) addActivity({ type: "join", userId: user.id, timestamp, message: `${user.name} joined` });
+          if (user.id !== me.id)
+            addActivity({
+              type: "join",
+              userId: user.id,
+              timestamp,
+              message: `${user.name} joined`,
+            });
           break;
         }
         case "PRESENCE_BYE": {
@@ -209,7 +221,8 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
             delete copy[userId];
             return copy;
           });
-          if (userId !== me.id) addActivity({ type: "leave", userId, timestamp, message: `User left` });
+          if (userId !== me.id)
+            addActivity({ type: "leave", userId, timestamp, message: `User left` });
           break;
         }
         case "CHAT_MESSAGE": {
@@ -219,7 +232,12 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
               if (prev.some((m) => m.id === msg.id)) return prev;
               return [...prev, msg].sort((a, b) => a.timestamp - b.timestamp);
             });
-            addActivity({ type: "chat", userId: msg.userId, timestamp: msg.timestamp, message: msg.text });
+            addActivity({
+              type: "chat",
+              userId: msg.userId,
+              timestamp: msg.timestamp,
+              message: msg.text,
+            });
           }
           break;
         }
@@ -232,7 +250,12 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
         case "COUNTER_UPDATE": {
           const patch: CounterState = message;
           setCounter((prev) => ({ ...prev, ...patch }));
-          addActivity({ type: "counter", userId: patch.lastUpdatedBy, timestamp: patch.lastUpdatedAt || timestamp, message: `counter ${patch.value}` });
+          addActivity({
+            type: "counter",
+            userId: patch.lastUpdatedBy,
+            timestamp: patch.lastUpdatedAt || timestamp,
+            message: `counter ${patch.value}`,
+          });
           break;
         }
         case "TYPING": {
@@ -245,7 +268,6 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
         }
         case "SYNC_REQUEST": {
           const { from } = message as { from: string };
-          // respond with current snapshot
           const snapshot: CollaborativeState = {
             users: usersMap,
             messages,
@@ -286,9 +308,19 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
       }
     });
 
-    // We can clear received messages to keep memory small
     clearReceivedMessages({ types: REGISTERED_TYPES });
-  }, [received, me.id, addActivity, broadcast, clearReceivedMessages, counter, messages, theme, typing, usersMap]);
+  }, [
+    received,
+    me.id,
+    addActivity,
+    broadcast,
+    clearReceivedMessages,
+    counter,
+    messages,
+    theme,
+    typing,
+    usersMap,
+  ]);
 
   const sendMessage = useCallback<UseCollaborativeSessionResult["sendMessage"]>(
     (text, expiresInMs) => {
@@ -328,21 +360,34 @@ export function useCollaborativeSession(): UseCollaborativeSessionResult {
     [broadcast, me.id]
   );
 
-  const debouncedTypingSend = useMemo(() => debounce((isTyping: boolean) => {
-    broadcast("TYPING", { userId: me.id, isTyping }, 2000);
-  }, 100), [broadcast, me.id]);
+  const debouncedTypingSend = useMemo(
+    () =>
+      debounce((isTyping: boolean) => {
+        broadcast("TYPING", { userId: me.id, isTyping }, 2000);
+      }, 100),
+    [broadcast, me.id]
+  );
 
-  const markTyping = useCallback<UseCollaborativeSessionResult["markTyping"]>((isTyping) => {
-    setTyping((prev) => ({ ...prev, [me.id]: { isTyping, updatedAt: now() } }));
-    debouncedTypingSend(isTyping);
-  }, [debouncedTypingSend, me.id]);
+  const markTyping = useCallback<UseCollaborativeSessionResult["markTyping"]>(
+    (isTyping) => {
+      setTyping((prev) => ({ ...prev, [me.id]: { isTyping, updatedAt: now() } }));
+      debouncedTypingSend(isTyping);
+    },
+    [debouncedTypingSend, me.id]
+  );
 
-  const setTheme = useCallback<UseCollaborativeSessionResult["setTheme"]>((mode) => {
-    setThemeState(mode);
-    broadcast("THEME_SET", { theme: mode });
-  }, [broadcast]);
+  const setTheme = useCallback<UseCollaborativeSessionResult["setTheme"]>(
+    (mode) => {
+      setThemeState(mode);
+      broadcast("THEME_SET", { theme: mode });
+    },
+    [broadcast]
+  );
 
-  const users = useMemo(() => Object.values(usersMap).sort((a, b) => b.lastActive - a.lastActive), [usersMap]);
+  const users = useMemo(
+    () => Object.values(usersMap).sort((a, b) => b.lastActive - a.lastActive),
+    [usersMap]
+  );
 
   return {
     me,
