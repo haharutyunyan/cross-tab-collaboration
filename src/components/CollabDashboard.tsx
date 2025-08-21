@@ -5,17 +5,18 @@ import UserList from "@/components/UserList";
 import CounterPanel from "@/components/CounterPanel";
 import ChatPanel from "@/components/ChatPanel";
 import ActivityFeed from "@/components/ActivityFeed";
-import ThemeToggle from "@/components/ThemeToggle";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
 
 export default function CollabDashboard() {
+  const [mounted, setMounted] = useState(false);
+
   const {
     me,
     users,
     messages,
     counter,
     typing,
-    theme,
     activity,
     loading,
     error,
@@ -23,27 +24,39 @@ export default function CollabDashboard() {
     deleteMessage,
     updateCounter,
     markTyping,
-    setTheme,
   } = useCollaborativeSession();
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "dark") root.classList.add("dark");
-    else root.classList.remove("dark");
-  }, [theme]);
+    setMounted(true);
+  }, []);
+
+  if (!mounted) {
+    return (
+      <div className="container mx-auto flex min-h-screen max-w-6xl flex-col items-center justify-center bg-gray-50 py-10 text-gray-900 transition-colors dark:bg-gray-900 dark:text-gray-100">
+        <Loader2 className="mb-3 h-8 w-8 animate-spin text-blue-600" />
+        <p className="text-sm text-gray-600">Loading collaborative session…</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="container mx-auto max-w-5xl py-6">
-      <h1 className="text-2xl font-bold mb-4">Cross‑Tab Collaboration Dashboard</h1>
-      {error && <div className="mb-3 text-sm text-red-600">{error}</div>}
-      {loading && <div className="mb-3 text-sm text-gray-600">Discovering other tabs…</div>}
+    <div className="container mx-auto min-h-screen max-w-6xl bg-gray-50 py-6 text-gray-900 transition-colors dark:bg-gray-900 dark:text-gray-100">
+      <h1 className="mb-6 text-center text-3xl font-bold">🚀 Cross-Tab Collaboration Dashboard</h1>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="flex flex-col gap-4">
-          <UserList users={users} typing={typing} meId={me.id} />
-          <ThemeToggle theme={theme} onChange={setTheme} />
+      {error && (
+        <div className="mb-4 rounded bg-red-100 p-2 text-sm text-red-600 dark:bg-red-800/30">
+          {error}
         </div>
-        <div className="flex flex-col gap-4">
+      )}
+      {loading && (
+        <div className="mb-4 flex items-center gap-2 text-sm text-gray-600">
+          <Loader2 className="h-4 w-4 animate-spin" /> Discovering other tabs…
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <UserList users={users} typing={typing} meId={me.id} />
+        <div className="flex flex-col gap-6">
           <CounterPanel counter={counter} users={users} onChange={updateCounter} />
           <ChatPanel
             meId={me.id}
@@ -57,13 +70,13 @@ export default function CollabDashboard() {
         </div>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-6">
         <ActivityFeed feed={activity} users={users} />
       </div>
 
-      <div className="mt-6 text-xs text-gray-500">
-        Tip: Open this page in multiple tabs of the same browser to see real-time synchronization.
-      </div>
+      <p className="mt-8 text-center text-xs text-gray-500 italic">
+        💡 Tip: Open this page in multiple tabs of the same browser to see real-time sync.
+      </p>
     </div>
   );
 }
